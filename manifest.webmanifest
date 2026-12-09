@@ -1,0 +1,17 @@
+{
+  "name": "家庭财务规划",
+  "short_name": "家庭财务",
+  "description": "离线的家庭财务规划：收入、开支、孩子、贷款，一辈子的账",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F3F5F2",
+  "theme_color": "#F3F5F2",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
