@@ -2,7 +2,7 @@
    程序文件存进手机，之后不联网也能打开。你的数据不在这里（数据只在本机存储里，加密保存，从不上传）。
    联网时：先拿最新版（所以更新马上生效）；不联网时：用存下来的那份。
    改版本号 = 通知手机有新版本。 */
-const VERSION = "ffp-v4.0.42";
+const VERSION = "ffp-v4.0.43";
 const FILES = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));

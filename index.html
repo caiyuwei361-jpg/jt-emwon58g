@@ -895,6 +895,7 @@ function personalSchedule(loan,ctx){
   (loan.payments||[]).forEach(function(q){ var qi=ymIdx(q.ym); if(qi!=null&&+q.amount>0) pays[qi]=(pays[qi]||0)+(+q.amount); });
   (loan.extra||[]).forEach(function(q){ var qi=ymIdx(q.ym); if(qi!=null&&+q.amount>0) ext[qi]=(ext[qi]||0)+(+q.amount); });
   var pf=ymIdx(loan.payFrom), py=ymIdx(loan.payYM), A=null, Z=null;
+  var ev=Math.max(1,Math.round(+loan.payEvery||1)), ae=loan.assumeEvery==null||loan.assumeEvery===''?1:Math.max(0,Math.round(+loan.assumeEvery||0));   // ae：预算假设怎么还，1 每月、12 每年……0 到最后一次还清
   var ov=ctx&&ctx.ov||null, lastChk=-1; for(var ck in chk){ if(+ck>lastChk) lastChk=+ck; }
   if(ctx&&ctx.assumeFrom!=null){ A=Math.max(ctx.assumeFrom,is+1); Z=ymIdx(loan.assumeTo); if(Z==null) Z=ctx.assumeTo; if(Z==null||Z<A) Z=A; }
   var last=Math.max(is+12*60,Z!=null?Z+1:0);
@@ -903,12 +904,12 @@ function personalSchedule(loan,ctx){
     for(var i=is+1;i<=last;i++){
       var interest=bal*r, due=bal+interest, pay=0, ex=0, as=0;
       if(ov&&ov[i]!=null) pay=Math.min(due,ov[i]);   // 已经过去的月份：按记账里的实际数、或者「现在还欠多少」倒推出来的数
-      else if(mode==='monthly'&&pf!=null&&i>=pf) pay=Math.min(due,+loan.payAmount||0);
+      else if(mode==='monthly'&&pf!=null&&i>=pf&&(i-pf)%ev===0) pay=Math.min(due,+loan.payAmount||0);   // 定期还：每 ev 个月还一次（1 就是每月）
       else if(mode==='once'&&py!=null&&i===py) pay=due;
       else if(mode==='list'&&pays[i]) pay=Math.min(due,pays[i]);
       if(pay>0) lastP=i;
       if(ext[i]) ex=Math.min(due-pay,ext[i]);
-      if(withAssume&&i>=A&&i<=Z){ as=Math.max(0,Math.min(due-pay-ex,i===Z?Infinity:apay)); }
+      if(withAssume&&i>=A&&i<=Z&&(i===Z||(ae>0&&(i-A)%ae===0))){ as=Math.max(0,Math.min(due-pay-ex,i===Z?Infinity:apay)); }   // 只在假设要还的那几个月还，最后一个月还清
       bal=due-pay-ex-as; planned+=pay; assumed+=as;
       if(chk[i]!=null){ CH[i]={calc:bal,bank:chk[i]}; bal=chk[i]; }
       var row={idx:i,pay:pay+ex+as,planned:pay,extra:ex,assumed:as,interest:interest,principal:pay+ex+as-interest,prepay:0,bal:bal<0.005?0:bal};
@@ -921,7 +922,7 @@ function personalSchedule(loan,ctx){
   if(A!=null&&o.bal>=0.005){
     // 约定的还完还剩多少：在 A 之前的余额减去 A 以后约定要还的（无息时正好；有息时按等额本息摊，最后一个月补齐）
     var b0=A-1>is&&o.M[A-1]?o.M[A-1].bal:(A-1<=is?out.amount:0), later=0; o.R.forEach(function(x){ if(x.idx>=A) later+=x.planned+x.extra; });
-    var rem=Math.max(0,b0-later), n=Math.max(1,Z-A+1), ap=r>0?rem*r/(1-Math.pow(1+r,-n)):rem/n;
+    var rem=Math.max(0,b0-later), n=ae>0?Math.max(1,Math.floor((Z-A)/ae)+1):1, rp=Math.pow(1+r,ae>0?ae:Math.max(1,Z-A+1))-1, ap=r>0?rem*rp/(1-Math.pow(1+rp,-n)):rem/n;   // 一共还 n 次（按期利率等额摊，最后一次补齐）
     ap=Math.ceil(ap*100-1e-6)/100;
     if(rem>0.005){ o=run(true,ap); out.assumeFrom=A; out.assumeTo=Z; out.assumePay=ap; }
   }
@@ -1767,7 +1768,7 @@ function mergeState(L,R){
   if(!out.plans.some(p=>p.id===out.activeId)) out.activeId=out.plans[0].id;
   return out;
 }
-const APPV='4.0.42';   // 同步时告诉对方这是哪一版：对方是 3.x 旧版本就不合并，请先更新
+const APPV='4.0.43';   // 同步时告诉对方这是哪一版：对方是 3.x 旧版本就不合并，请先更新
 const packState=()=>{ const s=JSON.parse(JSON.stringify(state)); delete s.ui; s.appv=APPV; return s; };
 
 /* ================= 登录密码与加密（和「脑屎」同一套做法） =================
@@ -2422,7 +2423,7 @@ function B(path,type,o){
   const input=`<input type="text" class="${cls.trim()}" data-bind="${path}" data-type="${type}" value="${esc(val)}"${type==='text'?'':' inputmode="decimal"'}${o.ph?` placeholder="${esc(o.ph)}"`:''}${opt}${lab}${dis}>`;
   return unit&&!/blank/.test(o.cls||'')?`<span class="inp" style="--uw:${(unit.length*0.95+0.4).toFixed(1)}em">${input}<i class="u">${unit}</i></span>`:input;
 }
-function seg(path,opts,label){ const v=getPath(path); return `<div class="seg" role="group" aria-label="${esc(label||'')}">`+opts.map(x=>`<button type="button" data-act="seg" data-path="${path}" data-v="${esc(x[0])}" aria-pressed="${String(v)===String(x[0])}">${esc(x[1])}</button>`).join('')+'</div>'; }
+function seg(path,opts,label,def){ let v=getPath(path); if((v==null||v==='')&&def!=null) v=def; return `<div class="seg" role="group" aria-label="${esc(label||'')}">`+opts.map(x=>`<button type="button" data-act="seg" data-path="${path}" data-v="${esc(x[0])}" aria-pressed="${String(v)===String(x[0])}">${esc(x[1])}</button>`).join('')+'</div>'; }
 /* ---------- 年月：能直接打字，也能点小日历选 ---------- */
 // 认得：2029-12、2029/12、2029.12、202912、2029年12月、2029 12、29-12
 function parseYM(s){ s=String(s||'').trim(); if(!s) return null;
@@ -3090,7 +3091,7 @@ const DERIVE={
   // 个人借款：几个月还完 → 每月还多少
   pmon(li,v){ const l=cur().loans[li]; if(!(v>0)) return; const L=(RES&&RES.loans||[]).find(q=>q.loan.id===l.id), from=Math.max(ymIdx(l.payFrom)||nowIdx,nowIdx), m=L&&L.sch.map[from-1], b=m?m.bal:(from-1<=ymIdx(l.issueYM)?(+l.amount||0):(L?L.sch.left:(+l.amount||0)));   /* 从这个月起，用现在还欠的（已经还过的、核对过的都算上）分几个月还完 */
     // 有利息的要按等额本息算：每月 = 欠款 × 月利率 ÷（1 −（1 + 月利率）^−月数），没利息就是平均分
-    const r=(+((l.rates&&l.rates[0]&&l.rates[0].amount)||0))/1200, n=Math.round(v), pm=r>0?b*r/(1-Math.pow(1+r,-n)):b/n;
+    const ev=Math.max(1,Math.round(+l.payEvery||1)), r=Math.pow(1+(+((l.rates&&l.rates[0]&&l.rates[0].amount)||0))/1200,ev)-1, n=Math.round(v), pm=r>0.0000001?b*r/(1-Math.pow(1+r,-n)):b/n;   /* 定期还：按每期利率算，n 是还几次 */
     if(!l.payFrom) setPath(`loans.${li}.payFrom`,idxYM(from)); setPath(`loans.${li}.payAmount`,Math.ceil(pm-1e-9)); },
   // 贷款期限（年）→ 到期月
   term(li,v){ const l=cur().loans[li], is=ymIdx(l.issueYM); if(is==null||!(v>0)) return; setPath(`loans.${li}.endYM`,idxYM(is+Math.round(v*12))); },
@@ -3377,8 +3378,10 @@ function pageLoans(p,R){
       ${fld('现在还欠多少',`<span class="inp derived" style="--uw:1.4em"><input type="text" class="money" data-bind="~pchk.${li}" data-type="money" data-opt="1" value="${ckv?fmtPlain(ckv.bal):''}" placeholder="${fmtPlain(balNow)}" inputmode="decimal" aria-label="现在还欠多少"><i class="u">元</i></span>`,'已经还过一部分的，填现在还欠多少；不填就按「借了多少」减去下面计划里已经过去的月份算。')}
     </div>`;
     c+=STEP(2,'打算怎么还');
-    c+=`<div class="row" style="margin:2px 0 8px">${seg(base+'.planMode',[['monthly','每月还一点'],['once','到时候一次还清'],['list','自己列几次'],['none','还没想好'],['loose','不着急还']],'打算怎么还')}</div>`;
-    if(mode==='monthly') c+=`<div class="rec"><span>从</span>${B(base+'.payFrom','ym',{label:'从哪个月开始还'})}<span>起，每月还</span>${B(base+'.payAmount','money',{unit:'元/月',label:'每月还多少'})}<span class="sub">或者：想</span><span class="inp derived" style="--uw:2.4em"><input type="text" class="n" data-bind="~pmon.${li}" data-type="num" data-opt="1" value="" placeholder="几" inputmode="decimal" aria-label="几个月还完"><i class="u">个月</i></span><span class="sub">还完，帮我算每月还多少</span></div>`;
+    c+=`<div class="row" style="margin:2px 0 8px">${seg(base+'.planMode',[['once','到时候一次还清'],['monthly','定期还'],['list','自己列几次'],['none','还没想好'],['loose','不着急还']],'打算怎么还')}</div>`;
+    if(mode==='monthly'){ const ev=Math.max(1,Math.round(+l.payEvery||1)), per=ev===1?'每月':ev===12?'每年':ev===6?'每半年':ev===3?'每季度':'每 '+ev+' 个月';
+      c+=`<div class="rec"><span>多久还一次</span>${seg(base+'.payEvery',[['1','每月'],['3','每季度'],['6','每半年'],['12','每年']],'多久还一次','1')}<span class="sub">或每</span>${B(base+'.payEvery','num',{label:'每几个月还一次',unit:'个月',opt:1})}</div>`;
+      c+=`<div class="rec"><span>从</span>${B(base+'.payFrom','ym',{label:'从哪个月开始还'})}<span>起，${per}还</span>${B(base+'.payAmount','money',{unit:'元/次',label:'每次还多少'})}<span class="sub">或者：想</span><span class="inp derived" style="--uw:2.4em"><input type="text" class="n" data-bind="~pmon.${li}" data-type="num" data-opt="1" value="" placeholder="几" inputmode="decimal" aria-label="几次还完"><i class="u">次</i></span><span class="sub">还完，帮我算每次还多少</span></div>`; }
     else if(mode==='once') c+=`<div class="rec"><span>在</span>${B(base+'.payYM','ym',{label:'哪个月还清'})}<span>一次还清</span></div>`;
     else if(mode==='list') c+=(l.payments||[]).map((q,i)=>`<div class="rec"><span>在</span>${B(base+'.payments.'+i+'.ym','ym',{label:'哪个月还'})}<span>还</span>${B(base+'.payments.'+i+'.amount','money',{label:'还多少'})}${del(base+'.payments.'+i,'这次还款')}</div>`).join('')+addBtn('再加一次',base+'.payments','payment');
     // 过了日子还没核对的约定还款：不当成已经还了，提醒核对
@@ -3390,7 +3393,8 @@ function pageLoans(p,R){
         <p>有钱再还的话：房贷月供和其他约定的还款照常、${state.ui.dfloor==='zero'?'不留备用金（你关掉了「每个月都保住应急备用金」）':'留足应急备用金'}以后，用每个月多出来的钱还，${a?(a.payoff!=null?`大概 <b>${ymText(a.payoff)}</b> 能还完`:`${R.endYear} 年底前还不完，还欠 ${fmt(a.left)}`):'还不出来'}（推算，不是约定）。</p>
         <p>还了一部分，就把上面「现在还欠多少」改成现在的数。 <button class="link" data-act="scen" data-k="loose">${R.inclLoose?'不算进来（回到默认）':'试一下算进预算'}</button></p></div>`; }
     if(unk||mode==='none'){ const eY=R.endYear;
-      c+=`<div class="assume"><p><b>还没约定的 ${fmt(sch.assumedTotal)}</b>：这笔钱还欠着，不能当没有。预算里先<b>假设</b>${sch.assumeFrom!=null?`从 ${ymText(sch.assumeFrom)} 起每月还 ${fmt2(sch.assumePay)}，${ymText(sch.assumeTo)} 还清`:'按月还'}${sch.totalInterest>0.5?'（连利息一起算）':''}。这只是预算假设，不是和对方的约定。</p>
+      c+=`<div class="assume"><p><b>还没约定的 ${fmt(sch.assumedTotal)}</b>：这笔钱还欠着，不能当没有。预算里先<b>假设</b>${sch.assumeFrom!=null?(String(l.assumeEvery)==='0'?`${ymText(sch.assumeTo)} 一次还清`:`从 ${ymText(sch.assumeFrom)} 起${({1:'每月',3:'每季度',6:'每半年',12:'每年'})[+(l.assumeEvery??1)||1]||'每 '+l.assumeEvery+' 个月'}还 ${fmt2(sch.assumePay)}，${ymText(sch.assumeTo)} 还清`):'按你选的方式还'}${sch.totalInterest>0.5?'（连利息一起算）':''}。这只是预算假设，不是和对方的约定。</p>
+        <div class="rec"><span>预算里假设怎么还</span>${seg(base+'.assumeEvery',[['1','每月还一点'],['3','每季度'],['12','每年还一次'],['0','到时候一次还清']],'预算里假设怎么还','1')}</div>
         <div class="rec"><span>预算里假设最晚哪个月还清</span>${B(base+'.assumeTo','ym',{opt:1,label:'假设最晚哪个月还清'})}<span class="sub">不填就是退休预算开始前（${eY} 年 12 月）。和对方说好退休以后再还，就填到退休以后，那几年的钱会从退休后的预算里扣。</span></div></div>`; }
     // ③ 结果
     if(sch.start!=null&&sch.amount>0){
@@ -3733,6 +3737,10 @@ function extR(p,R){ const s0=Math.min(...(p.deposits||[]).map(d=>ymIdx(d.ym)).fi
 function kidTerm(p,i){ return (p.children||[]).reduce((t,c)=>{ const end=c.endYM?ymIdx(c.endYM):null; if(end!=null&&i>end) return t; const r=recordAt(c.costs,i); return r&&r.per==='term'?t+perMonth(+r.amount||0,'term',i):t; },0); }
 // 以后 12 个月平均每月按月花在孩子身上的钱（不含按学期交的）：首页「必须付的」和各计划分钱都用它
 function kidMonthly(p,R){ const f=next12(R); return f.length?f.reduce((t,x)=>t+Math.max(0,x.kid-kidTerm(p,x.idx)),0)/f.length:0; }
+/* 定期还：几个月还一次；1 就是每月 */
+const persEvery=l=>Math.max(1,Math.round(+l.payEvery||1));
+/* 要提前存钱的还款：一次还清、自己列几次、隔几个月才还一次的定期还 */
+const persSink=l=>l.planMode==='once'||l.planMode==='list'||(l.planMode==='monthly'&&persEvery(l)>1);
 function goalList(p,R,withDone){
   const RX=extR(p,R), all=RX.months.filter(x=>x.idx<R.s).concat(R.months,R.after||[]), G=[], hasDep=k=>(p.deposits||[]).some(d=>d.goal===k);
   if(p.children.length){
@@ -3741,7 +3749,7 @@ function goalList(p,R,withDone){
     const dues=all.map(x=>({idx:x.idx,v:kidTerm(p,x.idx)})).filter(d=>d.v>0.5);
     if(dues.length||hasDep('kid')) G.push({key:'kid',name:'孩子学费',color:'#C98A2B',kind:'due',dues,base,rate:dues.filter(d=>d.idx>=nowIdx&&d.idx<nowIdx+12).reduce((s,d)=>s+d.v,0)/12,desc:'每学期、一次性交的钱'});
   }
-  R.loans.forEach(L=>{ const l=L.loan; if(!L.sch.personal) return; if(l.planMode!=='once'&&l.planMode!=='list'){ if(hasDep('loan:'+l.id)){ const LX=RX===R?L:(RX.loans.find(q=>q.loan.id===l.id)||L), pf=l.planMode==='monthly'?ymIdx(l.payFrom):null; G.push({key:'loan:'+l.id,name:'还'+(l.lender||l.name||'亲友'),color:'#6B4FA0',kind:'due',dues:LX.sch.rows.filter(r=>r.planned>0.5&&(pf==null||r.idx<pf)).map(r=>({idx:r.idx,v:r.planned})),desc:'后来改了还法：改之前还的那几次从这里付，以后每月还的从平时的钱里出；剩下的钱还在这里，可以取出来用'}); } return; }   /* 每月还的那部分算在每月必须付的里，不从专款扣 */   /* 改了还法，已经存进去的钱不能凭空消失 */ const LX=RX===R?L:(RX.loans.find(q=>q.loan.id===l.id)||L);
+  R.loans.forEach(L=>{ const l=L.loan; if(!L.sch.personal) return; if(!persSink(l)){ if(hasDep('loan:'+l.id)){ const LX=RX===R?L:(RX.loans.find(q=>q.loan.id===l.id)||L), pf=l.planMode==='monthly'?ymIdx(l.payFrom):null; G.push({key:'loan:'+l.id,name:'还'+(l.lender||l.name||'亲友'),color:'#6B4FA0',kind:'due',dues:LX.sch.rows.filter(r=>r.planned>0.5&&(pf==null||r.idx<pf)).map(r=>({idx:r.idx,v:r.planned})),desc:'后来改了还法：改之前还的那几次从这里付，以后每月还的从平时的钱里出；剩下的钱还在这里，可以取出来用'}); } return; }   /* 每月还的那部分算在每月必须付的里，不从专款扣 */   /* 改了还法，已经存进去的钱不能凭空消失 */ const LX=RX===R?L:(RX.loans.find(q=>q.loan.id===l.id)||L);
     const dues=LX.sch.rows.filter(r=>r.planned>0.5).map(r=>({idx:r.idx,v:r.planned}));
     if(withDone===2||dues.some(d=>d.idx>nowIdx)||hasDep('loan:'+l.id)) G.push({key:'loan:'+l.id,name:'还'+(l.lender||l.name||'亲友'),color:'#6B4FA0',kind:'due',dues,desc:'约定好日期的还款'}); });
   (p.goals||[]).forEach(g=>{ const i=ymIdx(g.ym); if(i!=null&&(withDone===2||i>nowIdx||hasDep('big:'+g.id))&&+g.amount>0) G.push({key:'big:'+g.id,name:g.name||'大事',color:'#C98A2B',kind:'due',dues:[{idx:i,v:+g.amount}],desc:'以后的大事'}); });
@@ -3768,7 +3776,7 @@ function goalList(p,R,withDone){
 function budget(p,R,G){
   const f=next12(R), n=f.length||1, inc=median(f.map(x=>x.planInc));
   const kb=kidMonthly(p,R);   /* 不管学费计划在不在（比如最后一期已经付完），日常孩子开支都只算按月花的 */
-  const monthlyPers=R.loans.filter(L=>L.sch.personal&&L.loan.planMode==='monthly');
+  const monthlyPers=R.loans.filter(L=>L.sch.personal&&L.loan.planMode==='monthly'&&persEvery(L.loan)===1);   /* 每月还的算在必须付的里；隔几个月还一次的，当成大额提前存 */
   const persM=f.reduce((s,x)=>s+monthlyPers.reduce((t,L)=>{ const r=L.sch.map[x.idx]; return t+(r?r.planned:0); },0),0)/n;
   const life=avg(f.map(x=>x.life)), loanReg=avg(f.map(x=>Math.max(0,x.loan-x.loanPre-x.pers-x.persAssumed))), assumed=avg(f.map(x=>x.persAssumed));
   const cashNow=cashNowOf(p,R), toE=Math.max(1,R.e-nowIdx+1);
@@ -3797,7 +3805,7 @@ function actions(p,R,B0,G){
   const A=[], neg=R.firstNeg;
   if(neg){ const b=bigItems(neg); A.push({t:`先保住 ${ymText(neg.idx)} 的${b.length?itemsText(b).replace(/（.*?）/g,''):'开支'}`,d:`照现在的安排，那个月手上的钱会差 ${fmt(-neg.asset)}（${gapCause(R,neg)}）。这之前别额外还贷款，能省的先省；还不够就和对方商量分次付或晚一点付。`,chip:`差 ${fmt(-neg.asset)}`,bad:true}); }
   if(B0.gap>0.5){
-    R.loans.filter(L=>L.sch.personal&&(L.loan.planMode==='once'||L.loan.planMode==='list')).forEach(L=>{
+    R.loans.filter(L=>L.sch.personal&&persSink(L.loan)).forEach(L=>{
       const g=G.find(x=>x.key==='loan:'+L.loan.id); if(!g||!g.next) return; const now1=g.need/g.months, later=g.need/(g.months+24), save=now1-later;
       if(save>100) A.push({t:`和${esc(L.loan.lender||'对方')}商量，${fmt(g.target)} 晚两年还`,d:`改到 ${ymText(g.next.idx+24)} 还，每月要为它预留的钱从 ${fmt(now1)} 降到 ${fmt(later)}。${neg&&g.next.idx>neg.idx?`这解决不了 ${ymText(neg.idx)} 的缺口（那个月本来就不用还它），只是让以后每月要预留的少一点。`:''}商量好了再到「填资料 › 房贷和借款」里改日期。`,chip:`每月少预留 ${fmt(save)}`,gain:save}); });
     if(B0.life>0.5) A.push({t:`生活费（每月 ${fmt(B0.life)}）是最大的能自己调的一份`,d:'每少花 ¥1,000，每月就少差 ¥1,000。先在「记账」里按类记一两个月，看清钱花在哪，再定压到多少。',chip:'每少 ¥1,000 少差 ¥1,000',gain:0});
@@ -4692,7 +4700,7 @@ function tpl(name,p,list){
     case 'rate': return {ym,amount:last?last.amount:3};
     case 'account': return stamp({id:uid(),name:'',type:'cash',amount:0,personId:''});
     case 'payment': return {ym,amount:0};
-    case 'loan3': return stamp({id:uid(),name:'向亲戚借的钱',kind:'personal',input:'personal',lender:'',amount:0,issueYM:'',rates:[{ym,amount:0}],planMode:'monthly',payFrom:'',payAmount:0,payYM:'',payments:[],checks:[],prepays:[],useGjj:false,startYM:ym,balance:0,months:0,method:'epi'});
+    case 'loan3': return stamp({id:uid(),name:'向亲戚借的钱',kind:'personal',input:'personal',lender:'',amount:0,issueYM:'',rates:[{ym,amount:0}],planMode:'none',payFrom:'',payAmount:0,payYM:'',payments:[],checks:[],prepays:[],useGjj:false,startYM:ym,balance:0,months:0,method:'epi'});
     case 'policy': { const P=state.policies.slice().sort((a,b)=>(ymIdx(a.fromYM)||0)-(ymIdx(b.fromYM)||0)), l=P[P.length-1]||basePolicy(); const n=JSON.parse(JSON.stringify(l)); n.id=uid(); n.fromYM=idxYM(Math.max(nowIdx,(ymIdx(l.fromYM)||0)+1)); n.note=''; return stamp(n); }
   }
 }
